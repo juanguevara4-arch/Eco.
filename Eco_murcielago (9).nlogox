@@ -1,0 +1,467 @@
+<?xml version="1.0" encoding="utf-8"?>
+<model version="NetLogo 6.4.0" snapToGrid="true">
+  <code><![CDATA[globals [
+  level score energy pulsos echo-r echo-on? msg game-on? flash
+  thresholds exit-patch nombres historias
+  paleta-muro paleta-suelo colores-adorno formas-adorno
+  n-buhos n-serpientes eco-pos eco-timer
+]
+
+;; el orden de las razas es el orden de dibujo (la última queda encima)
+breed [ adornos adorno ]
+breed [ crias cria ]
+breed [ bugs bug ]
+breed [ serpientes serpiente ]
+breed [ buhos buho ]
+breed [ bats bat ]
+
+turtles-own [ espera tipo valor ]
+patches-own [ wall? vis dist agua? ruido borde? ]
+
+;; ---------- PREPARACIÓN ----------
+
+to setup
+  clear-all
+  set thresholds [3 5 7 9 7]
+  set n-buhos [1 1 2 2 3]
+  set n-serpientes [0 1 1 2 2]
+  set nombres [ "Despertar" "El río oscuro" "Los búhos" "El derrumbe" "La colonia" ]
+  set historias [
+    "Un temblor tapó la entrada del Gran Salón y Luna quedó afuera. Caza para recuperar fuerzas: el eco te ayuda a ver."
+    "Para llegar al fondo hay que cruzar el río oscuro, donde vive una serpiente. El agua te cansa."
+    "Aquí viven los búhos. Oyen cada eco y van hacia el ruido. Si usas el eco, te pueden encontrar."
+    "Siguen los temblores y la cueva se va cayendo: las paredes cambian mientras avanzas."
+    "Por fin llegaste al Gran Salón. Reúne a las crías y sal con ellas por la grieta."
+  ]
+  set paleta-muro [ [110 180 255] [90 220 200] [190 140 255] [255 170 90] [255 120 190] ]
+  set paleta-suelo [ [0 45 70] [0 60 70] [45 25 80] [80 40 10] [80 25 50] ]
+  set colores-adorno [ [90 200 255] [60 255 190] [200 120 255] [255 150 60] [255 100 170] ]
+  set formas-adorno [
+    [ "cristal" "estalagmita" "estalactita" "roca" ]
+    [ "hongo" "cristal" "estalagmita" "estalactita" "roca" ]
+    [ "nido" "hueso" "pluma" "estalagmita" "estalactita" "cristal" ]
+    [ "roca" "roca" "escombros" "viga" "brasa" "estalagmita" "estalactita" ]
+    [ "colgado" "colgado" "flor" "cristal" "hongo" "pluma" "estalactita" ]
+  ]
+  set level 1
+  set energy 120
+  user-message "ECO. Una noche de tormenta, un temblor tapó la entrada del Gran Salón y dejó a la colonia de Luna atrapada en el fondo de la cueva. Luna, una murciélaga joven que todavía está aprendiendo a usar el eco, tiene que cruzar cinco zonas oscuras para llegar hasta ellos. Pulsa OK para empezar."
+  start-level
+  reset-ticks
+end
+
+to-report threshold
+  report item (level - 1) thresholds
+end
+
+to start-level
+  clear-turtles
+  set score 0
+  set echo-on? false
+  set echo-r 0
+  set eco-pos nobody
+  set eco-timer 0
+  set flash 0
+  set pulsos item (level - 1) [ 10 9 8 7 6 ]
+  set game-on? true
+  generar-cueva
+  if level >= 3 [ generar-agua ]
+  set exit-patch max-one-of patches [dist]
+  poner-adornos
+  poner-presas
+  if level = 5 [ poner-crias ]
+  poner-depredadores
+  create-bats 1 [
+    setxy -14 0
+    set shape "bat1"
+    set color (list 175 140 255)
+    set size 2
+  ]
+  ifelse level = 5
+  [ set msg (word "Nivel " level " — " item (level - 1) nombres ": " item (level - 1) historias " Rescata " threshold " crías y busca la salida. Los insectos solo sirven para recuperar energía y pulsos.") ]
+  [ set msg (word "Nivel " level " — " item (level - 1) nombres ": " item (level - 1) historias " Caza " threshold " presas y busca la salida. Los pulsos de eco son limitados: cada presa te da uno más.") ]
+  colorear
+end
+
+to generar-cueva
+  let dens 0.10 + 0.03 * (level - 1)
+  let ok? false
+  while [ not ok? ] [
+    ask patches [
+      set vis 0
+      set agua? false
+      set ruido 0.6 + random-float 0.4
+      set wall? (abs pxcor = max-pxcor or abs pycor = max-pycor or random-float 1 < dens)
+    ]
+    ask patches with [ pxcor >= -15 and pxcor <= -13 and abs pycor <= 1 ] [ set wall? false ]
+    if level = 2 [ hacer-rio ]
+    set ok? cueva-ok?
+  ]
+  ;; borde = pared que toca el piso (se dibuja más clara; la roca interior, más oscura)
+  ask patches [ set borde? (wall? and any? neighbors with [ not wall? ]) ]
+end
+
+;; Nivel 2: un río que cruza toda la cueva de arriba abajo, en curvas.
+;; Se puede cruzar nadando, pero gasta energía.
+to hacer-rio
+  ask patches [
+    let cx round (3 * sin (pycor * 30))
+    if pxcor >= cx - 1 and pxcor <= cx + 1 and abs pxcor < max-pxcor and abs pycor < max-pycor [
+      set wall? false
+      set agua? true
+    ]
+  ]
+end
+
+;; Charcos de agua (nivel 3 en adelante): se pueden cruzar, pero gastan energía
+to generar-agua
+  ask n-of (level - 1) patches with [ not wall? and dist > 5 ] [
+    ask patches in-radius 2 [
+      if not wall? [ set agua? true ]
+    ]
+  ]
+end
+
+;; Comprueba que se pueda llegar lejos desde la entrada (relleno por capas)
+to-report cueva-ok?
+  ask patches [ set dist -1 ]
+  let inicio patch -14 0
+  ask inicio [ set dist 0 ]
+  let frontera (patch-set inicio)
+  while [ any? frontera ] [
+    let sig no-patches
+    ask frontera [
+      ask neighbors4 with [ not wall? and dist < 0 ] [
+        set dist [dist] of myself + 1
+        set sig (patch-set sig self)
+      ]
+    ]
+    set frontera sig
+  ]
+  report (count patches with [ dist >= 0 ]) > 160 and (max [dist] of patches) >= 20
+end
+
+;; Decoración propia de cada nivel (según su nombre):
+;;  1 Despertar: cristales y rocas, con luz de luna en la entrada
+;;  2 El río oscuro: un río que cruza la cueva y hongos que brillan
+;;  3 Los búhos: nidos, huesos y plumas
+;;  4 El derrumbe: escombros, vigas rotas y brasas
+;;  5 La colonia: murciélagos dormidos colgados y flores de cueva
+;; Los cristales, hongos, flores y brasas brillan y crean charcos de luz.
+to poner-adornos
+  let libres patches with [ not wall? and dist > 2 ]
+  let pegados libres with [ any? neighbors4 with [ wall? ] ]
+  let pm item (level - 1) paleta-muro
+  repeat 18 + 5 * level [
+    let forma one-of (item (level - 1) formas-adorno)
+    let sitio ifelse-value (member? forma [ "estalagmita" "estalactita" "colgado" ] and any? pegados) [ one-of pegados ] [ one-of libres ]
+    ask sitio [
+      sprout-adornos 1 [
+        set tipo forma
+        set shape forma
+        set size 0.8 + random-float 0.5
+        set color (item (level - 1) colores-adorno)
+        if tipo = "hueso" [ set color (list 230 225 210) ]
+        if tipo = "pluma" [ set color (list 200 160 110) ]
+        if tipo = "roca" [ set color (list 130 125 135) ]
+        if tipo = "brasa" [ set color (list 255 120 30) ]
+        if tipo = "nido" [ set color (list 150 100 60) set size 1.4 ]
+        if tipo = "viga" [ set color (list 140 95 55) set size 1.3 ]
+        if tipo = "escombros" [ set color (list 140 130 125) set size 1.3 + random-float 0.6 ]
+        if tipo = "colgado" [ set color (list 150 110 170) set size 1.1 ]
+        if tipo = "estalagmita" or tipo = "estalactita" [ set color (list (round (0.8 * (item 0 pm))) (round (0.8 * (item 1 pm))) (round (0.8 * (item 2 pm)))) ]
+      ]
+    ]
+  ]
+end
+
+;; Presas: los animales que Luna se come (cada tipo da distinta energía)
+to poner-presas
+  let cand patches with [ dist > 4 and self != exit-patch ]
+  let cuantas threshold + 3
+  ;; desde el nivel 4 hay más presas, y la mitad son cucarachas (las que dan más energía)
+  if level >= 4 [ set cuantas threshold * 2 + 8 ]
+  ;; nivel 5: los insectos solo son para recuperar energía (el objetivo son las crías)
+  if level = 5 [ set cuantas 16 ]
+  ask n-of cuantas cand [
+    sprout-bugs 1 [
+      set tipo one-of [ "polilla" "cucaracha" "mosquito" ]
+      if level >= 4 and random-float 1 < 0.5 [ set tipo "cucaracha" ]
+      set shape tipo
+      set size 1.1
+      if tipo = "polilla" [ set valor 14 set color (list 255 205 90) ]
+      if tipo = "cucaracha" [ set valor 22 set color (list 120 230 110) ]
+      if tipo = "mosquito" [ set valor 8 set color (list 225 225 255) ]
+    ]
+  ]
+end
+
+;; Nivel 5: las crías de la colonia, que esperan quietas y brillan un poco
+to poner-crias
+  let cand patches with [ dist > 4 and self != exit-patch ]
+  ask n-of threshold cand [
+    sprout-crias 1 [
+      set shape "cria"
+      set color (list 255 170 200)
+      set size 1.3
+    ]
+  ]
+end
+
+;; Depredadores de murciélagos: búhos y serpientes
+to poner-depredadores
+  let lejos patches with [ dist > 8 and not wall? ]
+  ask n-of (item (level - 1) n-buhos) lejos [
+    sprout-buhos 1 [
+      set shape "buho"
+      set color (list 200 120 60)
+      set size 1.9
+      set espera 0
+    ]
+  ]
+  ask n-of (item (level - 1) n-serpientes) lejos [
+    sprout-serpientes 1 [
+      set shape "serpiente"
+      set color (list 110 200 70)
+      set size 1.9
+      set espera 0
+    ]
+  ]
+end
+
+;; ---------- JUEGO ----------
+
+to go
+  if game-on? [
+    ;; la onda de eco se expande
+    if echo-on? [
+      set echo-r echo-r + 0.35
+      let b one-of bats
+      ask patches with [ abs ((distance b) - echo-r) < 0.9 ] [ set vis 1 ]
+      if echo-r > 9 [ set echo-on? false ]
+    ]
+    ;; lo iluminado se va apagando
+    ask patches with [ vis > 0 ] [ set vis max (list 0 (vis - 0.02)) ]
+    ;; un resplandor mínimo alrededor de Luna
+    ask one-of bats [
+      ask patches in-radius 2 [ if vis < 0.22 [ set vis 0.22 ] ]
+    ]
+    ;; los adornos que brillan iluminan su alrededor
+    ask adornos with [ member? tipo [ "cristal" "hongo" "flor" "brasa" ] ] [
+      ask patches in-radius 2.5 [ if vis < 0.18 [ set vis 0.18 ] ]
+    ]
+    ;; la salida se ilumina cuando ya puedes salir
+    if score >= threshold [
+      ask exit-patch [ ask patches in-radius 3 [ if vis < 0.3 [ set vis 0.3 ] ] ]
+    ]
+    ;; nivel 1: luz de luna en la entrada; nivel 2: el río se ve como una cinta oscura
+    if level = 1 [ ask patch -14 0 [ ask patches in-radius 3 [ if vis < 0.3 [ set vis 0.3 ] ] ] ]
+    if level = 2 [ ask patches with [ agua? ] [ if vis < 0.12 [ set vis 0.12 ] ] ]
+    ask crias [ ask patches in-radius 1.5 [ if vis < 0.2 [ set vis 0.2 ] ] ]
+    if eco-timer > 0 [ set eco-timer eco-timer - 1 ]
+    mover-presas
+    mover-depredadores
+    ask one-of bats [ comer ]
+    revisar-depredadores
+    revisar-estado
+  ]
+  animar
+  ask (turtle-set adornos crias bugs buhos serpientes) [ set hidden? ([vis] of patch-here < 0.08) ]
+  colorear
+  tick
+end
+
+;; Las presas vuelan al azar: mosquitos rápidos, cucarachas lentas
+to mover-presas
+  ask bugs [
+    if ticks mod periodo-bicho = 0 [
+      let libres neighbors4 with [ not wall? ]
+      if any? libres [ move-to one-of libres ]
+    ]
+  ]
+end
+
+to-report periodo-bicho
+  let p max (list 5 (22 - 4 * level))
+  if tipo = "mosquito" [ report max (list 3 (round (p / 2))) ]
+  if tipo = "cucaracha" [ report p * 2 ]
+  report p
+end
+
+to-report periodo-buho
+  report max (list 5 (16 - 2 * level))
+end
+
+;; Distancia a la que un búho te ve y te persigue (0 = no persigue)
+to-report radio-caza
+  report item (level - 1) [0 3 4 5 5]
+end
+
+;; Los búhos rondan; desde el nivel 2 te persiguen si estás cerca
+;; y desde el nivel 3 acuden al lugar donde lanzaste tu último eco.
+;; Las serpientes rondan despacio.
+to mover-depredadores
+  let b one-of bats
+  ask buhos [
+    ifelse espera > 0
+    [ set espera espera - 1 ]
+    [ if ticks mod periodo-buho = 0 [
+        let libres neighbors4 with [ not wall? ]
+        if any? libres [
+          ifelse level >= 3 and eco-timer > 0 and eco-pos != nobody
+          [ move-to min-one-of libres [ distance eco-pos ] ]
+          [ ifelse distance b < radio-caza
+            [ move-to min-one-of libres [ distance b ] ]
+            [ move-to one-of libres ] ]
+        ]
+      ]
+    ]
+  ]
+  ask serpientes [
+    ifelse espera > 0
+    [ set espera espera - 1 ]
+    [ if ticks mod (periodo-buho * 2) = 0 [
+        let libres neighbors4 with [ not wall? ]
+        if any? libres [ move-to one-of libres ]
+      ]
+    ]
+  ]
+end
+
+to comer
+  let presa one-of bugs-here
+  if presa != nobody [
+    set energy min (list 120 (energy + [valor] of presa))
+    set pulsos min (list 15 (pulsos + 1))
+    ask presa [ die ]
+    ;; en el nivel 5 los insectos no cuentan para el objetivo
+    if level < 5 [ set score score + 1 ]
+  ]
+  let bebe one-of crias-here
+  if bebe != nobody [
+    ask bebe [ die ]
+    set score score + 1
+  ]
+end
+
+;; Si un depredador te alcanza, pierdes de una y reinicias el mismo nivel
+to revisar-depredadores
+  let pb [patch-here] of one-of bats
+  let nb count buhos-on pb
+  let ns count serpientes-on pb
+  if nb > 0 or ns > 0 [
+    ifelse nb > 0
+    [ user-message (word "¡Un búho atrapó a Luna en el nivel " level "! Inténtalo de nuevo.") ]
+    [ user-message (word "¡Una serpiente atrapó a Luna en el nivel " level "! Inténtalo de nuevo.") ]
+    set energy 120
+    start-level
+  ]
+end
+
+to revisar-estado
+  let bp [patch-here] of one-of bats
+  if score >= threshold and bp = exit-patch [
+    ifelse level = 5
+    [ set game-on? false
+      set msg "¡Luna llegó hasta su colonia y salieron juntos de la cueva! Pulsa Iniciar para jugar de nuevo."
+      user-message "¡Lo lograste! Luna reencontró a su colonia y todos salieron de la cueva. Fin del juego." ]
+    [ user-message (word "¡Nivel " level " superado!  Siguiente: " (item level nombres) " — " (item level historias))
+      set level level + 1
+      set energy min (list 120 (energy + 30))
+      start-level ]
+  ]
+  ;; si te quedas sin energía, vuelves a empezar el MISMO nivel con la energía llena
+  if game-on? and energy <= 0 [
+    user-message (word "Luna se quedó sin energía en el nivel " level ". ¡Inténtalo de nuevo!")
+    set energy 120
+    start-level
+  ]
+end
+
+;; Luna bate las alas y se pone roja cuando se golpea o la atacan
+to animar
+  ask bats [
+    set shape ifelse-value (ticks mod 14 < 7) [ "bat1" ] [ "bat2" ]
+    set color ifelse-value (flash > 0) [ (list 255 80 80) ] [ (list 175 140 255) ]
+  ]
+  if flash > 0 [ set flash flash - 1 ]
+end
+
+;; ---------- CONTROLES ----------
+
+to mover [ paso-x paso-y ]
+  if game-on? [
+    ask one-of bats [
+      let t patch-at paso-x paso-y
+      ifelse t != nobody and not [wall?] of t [
+        move-to t
+        ;; la energía solo se gasta al moverte (un poco más en niveles altos)
+        set energy energy - (1 + 0.12 * (level - 1))
+        if [agua?] of t [ set energy energy - 3 ]
+        comer
+      ] [
+        set energy energy - 8
+        set flash 5
+        if t != nobody [ ask t [ set vis 1 ] ]
+      ]
+    ]
+  ]
+end
+
+to pulso
+  if game-on? and not echo-on? and energy >= 4 and pulsos > 0 [
+    set echo-on? true
+    set echo-r 0
+    set pulsos pulsos - 1
+    set energy energy - 3
+    set eco-pos [patch-here] of one-of bats
+    set eco-timer 70
+  ]
+end
+
+;; ---------- VISTA ----------
+
+to colorear
+  let cm item (level - 1) paleta-muro
+  let cs item (level - 1) paleta-suelo
+  ask patches [
+    let f vis * ruido
+    ifelse wall?
+    [ let k ifelse-value borde? [ 1 ] [ 0.4 ]
+      set pcolor (list (round ((item 0 cm) * f * k)) (round ((item 1 cm) * f * k)) (round ((item 2 cm) * f * k))) ]
+    [ ifelse agua?
+      [ let g f * (0.8 + 0.2 * sin (ticks * 6 + pxcor * 40 + pycor * 25))
+        set pcolor (list (round (30 * g)) (round (80 * g)) (round (255 * g))) ]
+      [ set pcolor (list (round ((item 0 cs) * f)) (round ((item 1 cs) * f)) (round ((item 2 cs) * f))) ] ]
+  ]
+  if score >= threshold [
+    ask exit-patch [ set pcolor (list 0 (round (140 + 100 * sin (ticks * 10))) 80) ]
+  ]
+end]]></code>
+  <widgets>
+    <view x="210" wrappingAllowedX="false" y="10" frameRate="30.0" minPycor="-10" height="420" showTickCounter="false" patchSize="20.0" fontSize="10" wrappingAllowedY="false" width="660" tickCounterLabel="ticks" maxPycor="10" updateMode="1" maxPxcor="16" minPxcor="-16"></view>
+    <button x="10" y="10" height="40" disableUntilTicks="false" forever="false" kind="Observer" display="Iniciar" width="90">setup</button>
+    <button x="110" y="10" height="40" disableUntilTicks="false" forever="true" kind="Observer" display="Jugar" width="90">go</button>
+    <button x="75" y="65" height="40" disableUntilTicks="false" forever="false" kind="Observer" display="Arriba" width="60" actionKey="W">mover 0 1</button>
+    <button x="10" y="110" height="40" disableUntilTicks="false" forever="false" kind="Observer" display="Izq." width="60" actionKey="A">mover -1 0</button>
+    <button x="75" y="110" height="40" disableUntilTicks="false" forever="false" kind="Observer" display="Abajo" width="60" actionKey="S">mover 0 -1</button>
+    <button x="140" y="110" height="40" disableUntilTicks="false" forever="false" kind="Observer" display="Der." width="60" actionKey="D">mover 1 0</button>
+    <button x="10" y="160" height="40" disableUntilTicks="false" forever="false" kind="Observer" display="Pulso de eco" width="190" actionKey="E">pulso</button>
+    <monitor x="10" y="215" height="45" fontSize="11" precision="0" width="90" display="Nivel">level</monitor>
+    <monitor x="110" y="215" height="45" fontSize="11" precision="0" width="90" display="Objetivo">(word (ifelse-value (level = 5) [ "Crías " ] [ "Presas " ]) score " / " threshold)</monitor>
+    <monitor x="10" y="270" height="45" fontSize="11" precision="0" width="190" display="Energía">energy</monitor>
+    <monitor x="10" y="325" height="45" fontSize="11" precision="0" width="190" display="Pulsos de eco">pulsos</monitor>
+    <monitor x="10" y="380" height="45" fontSize="11" precision="0" width="190" display="Zona">item (level - 1) nombres</monitor>
+    <monitor x="210" y="440" height="60" fontSize="11" precision="0" width="660" display="Mensaje">msg</monitor>
+  </widgets>
+  <info><![CDATA[## Eco
+
+Luna es una murciélaga atrapada en una cueva. Lanza un pulso de sonido (tecla E, son limitados) y verás por un instante lo que la onda toca.
+
+Pasos: 1) Iniciar, 2) Jugar (botón con repetición), 3) mover con W A S D y lanzar eco con E.
+
+Cada nivel tiene su decoración, según su nombre: cristales y luz de luna (Despertar), un río y hongos (El río oscuro), nidos, huesos y plumas (Los búhos), escombros, vigas y brasas (El derrumbe), murciélagos dormidos y flores (La colonia). Lo que brilla se ve siempre; lo demás aparece al lanzar el eco.
+
+Caza presas (polillas, cucarachas y mosquitos) hasta juntar la cantidad que pide el nivel (3, 5, 7 y 9 en los niveles 1 a 4) y aparecerá la salida (cuadro verde que parpadea). En el nivel 5 el objetivo cambia: hay que rescatar 7 crías, y los insectos solo sirven para recuperar energía. Cuidado con los búhos y las serpientes: si te tocan, pierdes de una y el nivel empieza otra vez. La energía solo se gasta al moverte, al chocar con una pared y al lanzar pulsos; si Luna está quieta no gasta nada. Las presas te devuelven energía y además te dan un pulso extra.]]></info>
+  <turtleShapes><shape name="default" rotatable="true" editableColorIndex="0"><polygon color="-1920102913" filled="true" marked="true"><point x="150" y="5"></point><point x="40" y="250"></point><point x="150" y="205"></point><point x="260" y="250"></point></polygon></shape><shape name="circle" rotatable="false" editableColorIndex="0"><circle x="0" y="0" marked="true" color="-1920102913" diameter="300" filled="true"></circle></shape><shape name="bat1" rotatable="false" editableColorIndex="0"><polygon color="-1920102913" filled="true" marked="true"><point x="140" y="115"></point><point x="75" y="70"></point><point x="10" y="55"></point><point x="30" y="115"></point><point x="35" y="160"></point><point x="65" y="135"></point><point x="85" y="180"></point><point x="115" y="145"></point><point x="140" y="170"></point></polygon><polygon color="-1920102913" filled="true" marked="true"><point x="160" y="115"></point><point x="225" y="70"></point><point x="290" y="55"></point><point x="270" y="115"></point><point x="265" y="160"></point><point x="235" y="135"></point><point x="215" y="180"></point><point x="185" y="145"></point><point x="160" y="170"></point></polygon><polygon color="-1920102913" filled="true" marked="true"><point x="135" y="95"></point><point x="165" y="95"></point><point x="172" y="150"></point><point x="150" y="200"></point><point x="128" y="150"></point></polygon><circle x="130" y="75" marked="true" color="-1920102913" diameter="40" filled="true"></circle><polygon color="-1920102913" filled="true" marked="true"><point x="132" y="85"></point><point x="128" y="50"></point><point x="148" y="75"></point></polygon><polygon color="-1920102913" filled="true" marked="true"><point x="168" y="85"></point><point x="172" y="50"></point><point x="152" y="75"></point></polygon><circle x="139" y="88" marked="false" color="-256" diameter="8" filled="true"></circle><circle x="153" y="88" marked="false" color="-256" diameter="8" filled="true"></circle></shape><shape name="bat2" rotatable="false" editableColorIndex="0"><polygon color="-1920102913" filled="true" marked="true"><point x="140" y="115"></point><point x="100" y="80"></point><point x="55" y="25"></point><point x="55" y="80"></point><point x="60" y="125"></point><point x="80" y="110"></point><point x="100" y="150"></point><point x="120" y="125"></point><point x="140" y="160"></point></polygon><polygon color="-1920102913" filled="true" marked="true"><point x="160" y="115"></point><point x="200" y="80"></point><point x="245" y="25"></point><point x="245" y="80"></point><point x="240" y="125"></point><point x="220" y="110"></point><point x="200" y="150"></point><point x="180" y="125"></point><point x="160" y="160"></point></polygon><polygon color="-1920102913" filled="true" marked="true"><point x="135" y="95"></point><point x="165" y="95"></point><point x="172" y="150"></point><point x="150" y="200"></point><point x="128" y="150"></point></polygon><circle x="130" y="75" marked="true" color="-1920102913" diameter="40" filled="true"></circle><polygon color="-1920102913" filled="true" marked="true"><point x="132" y="85"></point><point x="128" y="50"></point><point x="148" y="75"></point></polygon><polygon color="-1920102913" filled="true" marked="true"><point x="168" y="85"></point><point x="172" y="50"></point><point x="152" y="75"></point></polygon><circle x="139" y="88" marked="false" color="-256" diameter="8" filled="true"></circle><circle x="153" y="88" marked="false" color="-256" diameter="8" filled="true"></circle></shape><shape name="polilla" rotatable="false" editableColorIndex="0"><polygon color="-1920102913" filled="true" marked="true"><point x="145" y="140"></point><point x="95" y="60"></point><point x="25" y="70"></point><point x="15" y="140"></point><point x="70" y="170"></point></polygon><polygon color="-1920102913" filled="true" marked="true"><point x="155" y="140"></point><point x="205" y="60"></point><point x="275" y="70"></point><point x="285" y="140"></point><point x="230" y="170"></point></polygon><polygon color="-1920102913" filled="true" marked="true"><point x="145" y="150"></point><point x="70" y="185"></point><point x="50" y="250"></point><point x="110" y="245"></point><point x="145" y="200"></point></polygon><polygon color="-1920102913" filled="true" marked="true"><point x="155" y="150"></point><point x="230" y="185"></point><point x="250" y="250"></point><point x="190" y="245"></point><point x="155" y="200"></point></polygon><polygon color="-1" filled="true" marked="false"><point x="140" y="90"></point><point x="160" y="90"></point><point x="163" y="215"></point><point x="150" y="235"></point><point x="137" y="215"></point></polygon></shape><shape name="cucaracha" rotatable="false" editableColorIndex="0"><polygon color="-1920102913" filled="true" marked="true"><point x="75" y="100"></point><point x="20" y="75"></point><point x="15" y="90"></point><point x="78" y="118"></point></polygon><polygon color="-1920102913" filled="true" marked="true"><point x="70" y="150"></point><point x="10" y="150"></point><point x="10" y="165"></point><point x="70" y="165"></point></polygon><polygon color="-1920102913" filled="true" marked="true"><point x="80" y="205"></point><point x="25" y="235"></point><point x="32" y="248"></point><point x="90" y="222"></point></polygon><polygon color="-1920102913" filled="true" marked="true"><point x="225" y="100"></point><point x="280" y="75"></point><point x="285" y="90"></point><point x="222" y="118"></point></polygon><polygon color="-1920102913" filled="true" marked="true"><point x="230" y="150"></point><point x="290" y="150"></point><point x="290" y="165"></point><point x="230" y="165"></point></polygon><polygon color="-1920102913" filled="true" marked="true"><point x="220" y="205"></point><point x="275" y="235"></point><point x="268" y="248"></point><point x="210" y="222"></point></polygon><polygon color="-1920102913" filled="true" marked="true"><point x="150" y="40"></point><point x="215" y="70"></point><point x="235" y="140"></point><point x="215" y="220"></point><point x="150" y="260"></point><point x="85" y="220"></point><point x="65" y="140"></point><point x="85" y="70"></point></polygon><polygon color="-16777216" filled="true" marked="false"><point x="147" y="65"></point><point x="153" y="65"></point><point x="153" y="255"></point><point x="147" y="255"></point></polygon><circle x="125" y="15" marked="true" color="-1920102913" diameter="50" filled="true"></circle></shape><shape name="mosquito" rotatable="false" editableColorIndex="0"><polygon color="-1" filled="true" marked="false"><point x="145" y="110"></point><point x="40" y="70"></point><point x="30" y="110"></point><point x="100" y="150"></point></polygon><polygon color="-1" filled="true" marked="false"><point x="155" y="110"></point><point x="260" y="70"></point><point x="270" y="110"></point><point x="200" y="150"></point></polygon><polygon color="-1920102913" filled="true" marked="true"><point x="143" y="60"></point><point x="157" y="60"></point><point x="160" y="200"></point><point x="150" y="240"></point><point x="140" y="200"></point></polygon><circle x="135" y="35" marked="true" color="-1920102913" diameter="30" filled="true"></circle><polygon color="-1920102913" filled="true" marked="true"><point x="148" y="40"></point><point x="152" y="40"></point><point x="150" y="5"></point></polygon></shape><shape name="buho" rotatable="false" editableColorIndex="0"><polygon color="-1920102913" filled="true" marked="true"><point x="70" y="60"></point><point x="85" y="20"></point><point x="115" y="45"></point><point x="150" y="35"></point><point x="185" y="45"></point><point x="215" y="20"></point><point x="230" y="60"></point><point x="250" y="140"></point><point x="240" y="225"></point><point x="195" y="285"></point><point x="105" y="285"></point><point x="60" y="225"></point><point x="50" y="140"></point></polygon><polygon color="-2968436" filled="true" marked="false"><point x="110" y="175"></point><point x="190" y="175"></point><point x="180" y="255"></point><point x="120" y="255"></point></polygon><circle x="80" y="75" marked="false" color="-256" diameter="65" filled="true"></circle><circle x="155" y="75" marked="false" color="-256" diameter="65" filled="true"></circle><circle x="100" y="95" marked="false" color="-16777216" diameter="25" filled="true"></circle><circle x="175" y="95" marked="false" color="-16777216" diameter="25" filled="true"></circle><polygon color="-29696" filled="true" marked="false"><point x="150" y="115"></point><point x="132" y="150"></point><point x="168" y="150"></point></polygon></shape><shape name="serpiente" rotatable="false" editableColorIndex="0"><circle x="201" y="256" marked="true" color="-1920102913" diameter="28" filled="true"></circle><circle x="165" y="225" marked="true" color="-1920102913" diameter="40" filled="true"></circle><circle x="122" y="197" marked="true" color="-1920102913" diameter="46" filled="true"></circle><circle x="80" y="165" marked="true" color="-1920102913" diameter="50" filled="true"></circle><circle x="75" y="115" marked="true" color="-1920102913" diameter="50" filled="true"></circle><circle x="115" y="80" marked="true" color="-1920102913" diameter="50" filled="true"></circle><circle x="165" y="70" marked="true" color="-1920102913" diameter="50" filled="true"></circle><circle x="210" y="30" marked="true" color="-1920102913" diameter="60" filled="true"></circle><circle x="245" y="45" marked="false" color="-256" diameter="10" filled="true"></circle><circle x="247" y="65" marked="false" color="-256" diameter="10" filled="true"></circle></shape><shape name="cristal" rotatable="false" editableColorIndex="0"><polygon color="-1920102913" filled="true" marked="true"><point x="150" y="10"></point><point x="210" y="110"></point><point x="150" y="290"></point><point x="90" y="110"></point></polygon><polygon color="-1" filled="true" marked="false"><point x="150" y="10"></point><point x="180" y="110"></point><point x="150" y="200"></point><point x="130" y="110"></point></polygon></shape><shape name="hongo" rotatable="false" editableColorIndex="0"><polygon color="-2968436" filled="true" marked="false"><point x="125" y="150"></point><point x="175" y="150"></point><point x="180" y="250"></point><point x="120" y="250"></point></polygon><polygon color="-1920102913" filled="true" marked="true"><point x="30" y="150"></point><point x="50" y="100"></point><point x="100" y="65"></point><point x="150" y="55"></point><point x="200" y="65"></point><point x="250" y="100"></point><point x="270" y="150"></point></polygon><circle x="90" y="100" marked="false" color="-1" diameter="25" filled="true"></circle><circle x="165" y="85" marked="false" color="-1" diameter="25" filled="true"></circle></shape><shape name="estalagmita" rotatable="false" editableColorIndex="0"><polygon color="-1920102913" filled="true" marked="true"><point x="60" y="290"></point><point x="100" y="120"></point><point x="130" y="290"></point></polygon><polygon color="-1920102913" filled="true" marked="true"><point x="120" y="290"></point><point x="170" y="20"></point><point x="220" y="290"></point></polygon><polygon color="-1920102913" filled="true" marked="true"><point x="200" y="290"></point><point x="240" y="150"></point><point x="270" y="290"></point></polygon></shape><shape name="hueso" rotatable="false" editableColorIndex="0"><polygon color="-1920102913" filled="true" marked="true"><point x="70" y="135"></point><point x="230" y="135"></point><point x="230" y="165"></point><point x="70" y="165"></point></polygon><circle x="45" y="105" marked="true" color="-1920102913" diameter="55" filled="true"></circle><circle x="45" y="140" marked="true" color="-1920102913" diameter="55" filled="true"></circle><circle x="200" y="105" marked="true" color="-1920102913" diameter="55" filled="true"></circle><circle x="200" y="140" marked="true" color="-1920102913" diameter="55" filled="true"></circle></shape><shape name="pluma" rotatable="false" editableColorIndex="0"><polygon color="-1920102913" filled="true" marked="true"><point x="150" y="10"></point><point x="210" y="70"></point><point x="220" y="150"></point><point x="190" y="230"></point><point x="150" y="290"></point><point x="110" y="230"></point><point x="80" y="150"></point><point x="90" y="70"></point></polygon><polygon color="-2968436" filled="true" marked="false"><point x="147" y="30"></point><point x="153" y="30"></point><point x="153" y="290"></point><point x="147" y="290"></point></polygon></shape><shape name="roca" rotatable="false" editableColorIndex="0"><polygon color="-1920102913" filled="true" marked="true"><point x="40" y="220"></point><point x="60" y="140"></point><point x="120" y="90"></point><point x="190" y="100"></point><point x="250" y="160"></point><point x="265" y="230"></point><point x="200" y="260"></point><point x="90" y="265"></point></polygon><polygon color="-3355444" filled="true" marked="false"><point x="100" y="130"></point><point x="150" y="115"></point><point x="190" y="130"></point><point x="140" y="160"></point></polygon></shape><shape name="brasa" rotatable="false" editableColorIndex="0"><polygon color="-1920102913" filled="true" marked="true"><point x="40" y="220"></point><point x="60" y="140"></point><point x="120" y="90"></point><point x="190" y="100"></point><point x="250" y="160"></point><point x="265" y="230"></point><point x="200" y="260"></point><point x="90" y="265"></point></polygon><polygon color="-256" filled="true" marked="false"><point x="120" y="170"></point><point x="160" y="150"></point><point x="195" y="185"></point><point x="150" y="225"></point></polygon></shape><shape name="flor" rotatable="false" editableColorIndex="0"><circle x="110" y="20" marked="true" color="-1920102913" diameter="80" filled="true"></circle><circle x="190" y="80" marked="true" color="-1920102913" diameter="80" filled="true"></circle><circle x="160" y="175" marked="true" color="-1920102913" diameter="80" filled="true"></circle><circle x="60" y="175" marked="true" color="-1920102913" diameter="80" filled="true"></circle><circle x="30" y="80" marked="true" color="-1920102913" diameter="80" filled="true"></circle><circle x="122" y="117" marked="false" color="-256" diameter="56" filled="true"></circle></shape><shape name="estalactita" rotatable="false" editableColorIndex="0"><polygon color="-1920102913" filled="true" marked="true"><point x="60" y="10"></point><point x="100" y="180"></point><point x="130" y="10"></point></polygon><polygon color="-1920102913" filled="true" marked="true"><point x="120" y="10"></point><point x="170" y="280"></point><point x="220" y="10"></point></polygon><polygon color="-1920102913" filled="true" marked="true"><point x="200" y="10"></point><point x="240" y="150"></point><point x="270" y="10"></point></polygon></shape><shape name="nido" rotatable="false" editableColorIndex="0"><circle x="30" y="80" marked="true" color="-1920102913" diameter="240" filled="true"></circle><circle x="65" y="115" marked="false" color="-16777216" diameter="170" filled="true"></circle><circle x="95" y="170" marked="false" color="-1" diameter="50" filled="true"></circle><circle x="150" y="175" marked="false" color="-1" diameter="50" filled="true"></circle><circle x="125" y="145" marked="false" color="-1" diameter="50" filled="true"></circle></shape><shape name="escombros" rotatable="false" editableColorIndex="0"><polygon color="-1920102913" filled="true" marked="true"><point x="30" y="260"></point><point x="70" y="190"></point><point x="130" y="170"></point><point x="160" y="260"></point></polygon><polygon color="-1920102913" filled="true" marked="true"><point x="130" y="260"></point><point x="170" y="150"></point><point x="230" y="130"></point><point x="280" y="200"></point><point x="270" y="260"></point></polygon><polygon color="-1920102913" filled="true" marked="true"><point x="80" y="200"></point><point x="110" y="150"></point><point x="160" y="150"></point><point x="170" y="200"></point></polygon><polygon color="-3355444" filled="true" marked="false"><point x="185" y="160"></point><point x="225" y="150"></point><point x="245" y="185"></point><point x="200" y="190"></point></polygon></shape><shape name="viga" rotatable="false" editableColorIndex="0"><polygon color="-1920102913" filled="true" marked="true"><point x="20" y="120"></point><point x="280" y="150"></point><point x="270" y="185"></point><point x="10" y="160"></point></polygon><polygon color="-1920102913" filled="true" marked="true"><point x="270" y="150"></point><point x="295" y="125"></point><point x="290" y="170"></point></polygon><polygon color="-16777216" filled="true" marked="false"><point x="30" y="135"></point><point x="260" y="160"></point><point x="258" y="166"></point><point x="28" y="141"></point></polygon></shape><shape name="colgado" rotatable="false" editableColorIndex="0"><polygon color="-1920102913" filled="true" marked="true"><point x="150" y="40"></point><point x="200" y="80"></point><point x="215" y="170"></point><point x="190" y="250"></point><point x="150" y="280"></point><point x="110" y="250"></point><point x="85" y="170"></point><point x="100" y="80"></point></polygon><polygon color="-16777216" filled="true" marked="false"><point x="148" y="60"></point><point x="152" y="60"></point><point x="152" y="235"></point><point x="148" y="235"></point></polygon><circle x="135" y="20" marked="true" color="-1920102913" diameter="30" filled="true"></circle><circle x="125" y="240" marked="true" color="-1920102913" diameter="50" filled="true"></circle><polygon color="-1920102913" filled="true" marked="true"><point x="130" y="270"></point><point x="125" y="298"></point><point x="145" y="285"></point></polygon><polygon color="-1920102913" filled="true" marked="true"><point x="170" y="270"></point><point x="175" y="298"></point><point x="155" y="285"></point></polygon></shape><shape name="cria" rotatable="false" editableColorIndex="0"><polygon color="-1920102913" filled="true" marked="true"><point x="140" y="150"></point><point x="90" y="120"></point><point x="50" y="130"></point><point x="60" y="175"></point><point x="90" y="170"></point><point x="110" y="200"></point><point x="140" y="190"></point></polygon><polygon color="-1920102913" filled="true" marked="true"><point x="160" y="150"></point><point x="210" y="120"></point><point x="250" y="130"></point><point x="240" y="175"></point><point x="210" y="170"></point><point x="190" y="200"></point><point x="160" y="190"></point></polygon><circle x="95" y="110" marked="true" color="-1920102913" diameter="110" filled="true"></circle><polygon color="-1920102913" filled="true" marked="true"><point x="115" y="125"></point><point x="105" y="85"></point><point x="140" y="115"></point></polygon><polygon color="-1920102913" filled="true" marked="true"><point x="185" y="125"></point><point x="195" y="85"></point><point x="160" y="115"></point></polygon><circle x="113" y="138" marked="false" color="-1" diameter="24" filled="true"></circle><circle x="163" y="138" marked="false" color="-1" diameter="24" filled="true"></circle><circle x="119" y="144" marked="false" color="-16777216" diameter="12" filled="true"></circle><circle x="169" y="144" marked="false" color="-16777216" diameter="12" filled="true"></circle></shape></turtleShapes>
+</model>
