@@ -97,4 +97,4 @@ Por fin el Gran Salón, con murciélagos dormidos colgando de las paredes y flor
 | Nombre | Código | Correo UTP | Usuario GitHub |
 | ------------ | ------ | ----------- | -------------- |
 | Juan Camilo Guevara Peresz | 1091273512 | Juan.guevara4@utp.edu.co | juanguevara4-arch |
-| Integrante 2 | | @utp.edu.co | |
+| Miguel Ángel Hurtado Cardona| 1089603591| angel .hurtado1@utp.edu.co |mhurtado6-spec |
