@@ -66,7 +66,7 @@ Cada nivel tiene su zona, su decoración, sus enemigos y sus reglas. La cueva se
 
 Luna despierta en la entrada, donde todavía llega la luz de la luna. Aquí aprende a usar el eco y a cazar para recuperar fuerzas. Hay cristales azules, rocas y estalactitas, y un solo búho que ronda sin perseguirla.
 
-![Nivel 1](img/nivel1_Despertar.png)
+<img width="1147" height="548" alt="nivel1_Despertar" src="https://github.com/user-attachments/assets/5df5d79c-c682-4d8a-8fbc-b4cfe5265396" />
 
 ### Nivel 2 — El río oscuro
 
