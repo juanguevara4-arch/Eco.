@@ -72,25 +72,29 @@ Luna despierta en la entrada, donde todavía llega la luz de la luna. Aquí apre
 
 Un río cruza toda la cueva de arriba abajo, y para llegar al fondo hay que pasar por el agua, que gasta energía extra. Aparece la primera serpiente, y el búho ahora persigue a Luna si la ve cerca. Los hongos que brillan en turquesa ayudan a ver el camino.
 
-![Nivel 2](img/nivel2_El_rio_oscuro.png)
+<img width="1156" height="556" alt="nivel2_El_rio_oscuro" src="https://github.com/user-attachments/assets/a7db05a6-db90-44a0-a4f9-e4c4918aac6e" />
+
 
 ### Nivel 3 — Los búhos
 
 Es el territorio de los búhos: hay nidos con huevos, huesos y plumas. Ahora hay dos búhos, que persiguen desde más lejos y **van hacia el lugar donde Luna lanzó su último eco**. Aquí hay que usar los pulsos con cuidado, porque el eco ayuda a ver pero también delata.
 
-![Nivel 3](img/nivel3_Los_buhos.png)
+<img width="1150" height="558" alt="nivel3_Los_buhos" src="https://github.com/user-attachments/assets/16c6dd70-59af-4238-9d6b-097de2ac148d" />
+
 
 ### Nivel 4 — El derrumbe
 
 La cueva está llena de escombros, vigas rotas y brasas. Hay más obstáculos, dos búhos y dos serpientes, y los insectos vuelan más rápido. Para compensar hay muchos más insectos en el mapa, y la mitad son cucarachas verdes, que dan más energía.
 
-![Nivel 4](img/nivel4_El_derrumbe.png)
+<img width="1142" height="557" alt="nivel4_El_derrumbe" src="https://github.com/user-attachments/assets/694f60dd-9aee-48ad-8d3f-ff7071bdd6c7" />
+
 
 ### Nivel 5 — La colonia
 
 Por fin el Gran Salón, con murciélagos dormidos colgando de las paredes y flores de cueva. **Cambia el objetivo:** ya no se juntan insectos para abrir la salida, sino que hay que rescatar a **7 crías**, los murciélagos pequeños y rosados (en la imagen están marcados con flechas). Los insectos siguen en el mapa, pero solo sirven para recuperar energía y pulsos. Hay tres búhos y dos serpientes.
 
-![Nivel 5](img/nivel5_La_colonia.png)
+<img width="1150" height="560" alt="nivel5_La_colonia" src="https://github.com/user-attachments/assets/942ed79f-42e8-4f1e-8cc1-955d3c9b5018" />
+
 
 ## Creadores
 
